@@ -1321,7 +1321,7 @@ class Agent:
                             if isinstance(event, TextDelta):
                                 if event.delta and event.delta.strip():
                                     streamed_text = True
-                                await emit(AssistantTextDelta, delta=event.delta)
+                                await emit(AssistantTextDelta, delta=event.delta, attempt=len(self._attempts))
                             elif isinstance(event, ThinkingDelta):
                                 await emit(AssistantThinkingDelta, delta=event.delta)
                     if terminal is None:

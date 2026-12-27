@@ -7,6 +7,7 @@ imports lazily without startup-latency regression.
 
 from __future__ import annotations
 
+import json
 import math
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Optional
@@ -649,7 +650,7 @@ def _validate_run_session_policy(args, *, help_command: str) -> str:
         )
     if no_reply and (not session_id or fork_session or fork_self or bool(getattr(args, "sync_run", False))):
         raise cli.TaskCliError(
-            "--no-reply requires an existing --session-id or --bot run and cannot be used with --sync",
+            "--no-reply requires an existing --session-id or --bot run and cannot be used with --sync or --stream",
             code="invalid_no_reply_policy",
             hint="Use --no-reply only when messaging an existing Session or Bot asynchronously.",
             help_command=help_command,
@@ -1004,6 +1005,10 @@ def cmd_agent_run(args):
     for key in ("fork_after_message", "title"):
         if arguments.get(key) is None:
             arguments.pop(key, None)
+    streaming = bool(arguments.pop("stream_run", False))
+    if streaming:
+        # A stream is a synchronous wait that also shows the reply while it is written.
+        arguments["stream_run"] = arguments["sync_run"] = True
     if arguments.get("message_file") is not None:
         # /dev/stdin and /dev/fd/N name this process's descriptors, not the
         # service's. Materialize here, but let service admission (and Bot target
@@ -1027,7 +1032,9 @@ def cmd_agent_run(args):
     request = new_request("agent.run", arguments)
     wait = getattr(args, "wait_timeout", None)
     wait = wait if isinstance(wait, (int, float)) and math.isfinite(wait) else 1800.0
-    timeout = ADMISSION_SECONDS + (max(0, wait) if getattr(args, "sync_run", False) else 0) + 5.0
+    timeout = ADMISSION_SECONDS + (max(0, wait) if arguments.get("sync_run") else 0) + 5.0
+    if streaming:
+        return _stream_agent_run(request.to_payload(), timeout=timeout)
     try:
         response = internal_client.control_request_sync(request.to_payload(), timeout=timeout)
     except internal_client.InternalServerUnavailable:
@@ -1044,6 +1051,49 @@ def cmd_agent_run(args):
         )
     stream = cli.sys.stdout if response["exit_code"] == 0 else cli.sys.stderr
     print(cli._json_text(response["payload"], stream=stream), file=stream)
+    return response["exit_code"]
+
+
+def _stream_agent_run(payload: dict, *, timeout: float) -> int:
+    """One JSON object per line on stdout as events arrive; the last line is the result.
+
+    Ending this process (or closing its stdout) ends only the wait: the Run goes on,
+    as it does when a ``--sync`` caller disconnects.
+    """
+    from core.control_requests import failure
+    from vibe import cli, internal_client
+
+    def line(event: dict) -> None:
+        text = json.dumps(event, ensure_ascii=False, separators=(",", ":"))
+        try:
+            text.encode(getattr(cli.sys.stdout, "encoding", None) or "utf-8")
+        except (UnicodeEncodeError, LookupError):
+            text = json.dumps(event, separators=(",", ":"))
+        print(text, file=cli.sys.stdout, flush=True)
+
+    response = None
+    events = internal_client.control_stream_sync(payload, timeout=timeout)
+    try:
+        for event in events:
+            if event["event"] == "result":
+                response = event["result"]
+                break
+            line(event)
+    except internal_client.InternalServerUnavailable:
+        response = failure("service_unavailable", "Avibe service unavailable; Agent Run not executed")
+    except internal_client.InternalServerTimeout:
+        response = failure(
+            "execution_unknown", "Agent Run may have been enqueued; its result could not be confirmed",
+            execution="execution_unknown",
+        )
+    except BrokenPipeError:
+        return 1
+    finally:
+        events.close()
+    try:
+        line({"event": "result", **response["payload"]})
+    except BrokenPipeError:
+        return 1
     return response["exit_code"]
 
 

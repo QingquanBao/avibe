@@ -49,11 +49,13 @@ from core.agent_core.agent.events import (
     NAMED_ERROR_KINDS,
     AgentError,
     AgentEvent,
+    AssistantTextDelta,
     CompactionFailed,
     CompactionFinished,
     InputsSent,
     MessageCommitted,
     RunEnded,
+    RunStarted,
     ToolFinished,
     ToolStarted,
 )
@@ -109,6 +111,7 @@ from core.seen import inputs_went_out
 from core.processing_indicator import STOPPED_REACTION_EMOJI
 from core.message_dispatcher import turn_owes_direct_reply
 from core.reply_enhancer import process_reply, strip_cut_controls, strip_silent_blocks
+from core import reply_stream
 from core.skill_observability import accept_catalog
 from modules.agents.vibey.context import (
     VibeyContextHost,
@@ -1725,6 +1728,14 @@ class VibeyAgent(BaseAgent):
         return agent, router, prepared
 
     async def _on_event(self, run: _Run, event: AgentEvent) -> None:
+        if isinstance(event, (AssistantTextDelta, RunStarted, MessageCommitted)):
+            # A streaming Agent Run waiter's view of the reply as it is written; a Turn
+            # whose answer goes out by message has no reply text to show.
+            if not run.request.context.platform_specific.get("speaks_by_send"):
+                if isinstance(event, AssistantTextDelta):
+                    reply_stream.publish_delta(run.session_id, run.turn_id, event.delta, attempt=event.attempt)
+                else:
+                    reply_stream.publish_response_end(run.session_id, run.turn_id)
         if isinstance(event, MessageCommitted):
             # Store callbacks run in the producer, potentially several responses
             # ahead of this bounded event consumer. Bind tool ids here, in event

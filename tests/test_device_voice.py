@@ -173,7 +173,7 @@ async def test_remote_caller_cannot_use_device_proxy(monkeypatch, action):
         events.append(event)
 
     response = await handle_control_request(SimpleNamespace(), new_request("device.voice", {"action": action}).to_payload(),
-                                            device_emit=emit)
+                                            emit=emit)
     assert events == []
     assert response["payload"]["code"] == "local_device_only"
 

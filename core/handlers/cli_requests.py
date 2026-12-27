@@ -30,6 +30,7 @@ _AGENT_RUN_STRINGS = frozenset({
 })
 _AGENT_RUN_BOOLS = frozenset({
     "queue", "fork_self", "same_scope", "callback", "no_callback", "no_reply", "close_after", "sync_run", "json",
+    "stream_run",
 })
 
 #: The ``help_command`` each command's own error printer adds to an error that names none.
@@ -63,6 +64,9 @@ def _agent_run_arguments(arguments: dict[str, Any]) -> Namespace:
         raise ValueError("Invalid Agent Run arguments")
     if values["message_file"] is not None:
         raise ValueError("Message files must be read by the invoking client")
+    if values["stream_run"] and not values["sync_run"]:
+        # A stream is a synchronous wait that also shows the reply as it is written.
+        raise ValueError("Invalid Agent Run arguments")
     input_error = values.get("message_input_error")
     if input_error is not None and (
         not isinstance(input_error, dict)
@@ -426,14 +430,14 @@ async def handle_control_request(
     payload: object,
     *,
     run_sync: Callable[[Callable[[], Any]], Awaitable[Any]] = asyncio.to_thread,
-    device_emit=None,
+    emit=None,
 ) -> dict[str, Any]:
     try:
         request = ControlRequest.from_payload(payload)
         if request.operation == "device.voice":
             from core.handlers.device_voice import handle_device_voice
 
-            return await handle_device_voice(controller, request, run_sync=run_sync, emit=device_emit)
+            return await handle_device_voice(controller, request, run_sync=run_sync, emit=emit)
         if request.operation == "vault.generate":
             from core.handlers.vault_generation import handle_generate_control_request
 
@@ -465,7 +469,7 @@ async def handle_control_request(
     if request.expired:
         return failure("deadline_expired", "Control request expired before execution")
     if args is not None:
-        response = await _agent_run(controller, request, args, run_sync)
+        response = await _agent_run(controller, request, args, run_sync, emit=emit)
     else:
         response = await _command(controller, request, path, run_sync)
     text = request.arguments.get(_TEXT_OF.get(request.operation))
@@ -584,16 +588,26 @@ def _error_payload(cli, request: ControlRequest, exc: Exception, help_command) -
     return payload
 
 
-async def _agent_run(controller, request: ControlRequest, args, run_sync) -> dict[str, Any]:
+async def _agent_run(controller, request: ControlRequest, args, run_sync, *, emit=None) -> dict[str, Any]:
     if not args.sync_run:
         return await _agent_run_request(controller, request, args, run_sync, sync_run_id=None)
     service = controller.scheduled_task_service
     sync_run_id = uuid4().hex[:12]
     service.sync_waiting_run_ids = frozenset((*getattr(service, "sync_waiting_run_ids", ()), sync_run_id))
+    follower = None
+    if args.stream_run and emit is not None:
+        from core.reply_stream import RunReplyFollower
+
+        # Before admission: the Run's Turn can start writing as soon as it is enqueued.
+        follower = RunReplyFollower(emit, run_sync)
     try:
-        return await _agent_run_request(controller, request, args, run_sync, sync_run_id=sync_run_id)
+        return await _agent_run_request(
+            controller, request, args, run_sync, sync_run_id=sync_run_id, follower=follower,
+        )
     finally:
         service.sync_waiting_run_ids = service.sync_waiting_run_ids - {sync_run_id}
+        if follower is not None:
+            await follower.close()
 
 
 def _marked_run_outcome(request_store, run_id: str) -> dict[str, Any] | None:
@@ -618,7 +632,9 @@ def _marked_run_outcome(request_store, run_id: str) -> dict[str, Any] | None:
         return None
 
 
-async def _agent_run_request(controller, request: ControlRequest, args, run_sync, *, sync_run_id: str | None) -> dict[str, Any]:
+async def _agent_run_request(
+    controller, request: ControlRequest, args, run_sync, *, sync_run_id: str | None, follower=None,
+) -> dict[str, Any]:
     loop = asyncio.get_running_loop()
     # Admission, file access, configuration and SQLite all run off the loop. The
     # second deadline check is inside the worker, after any executor queue wait.
@@ -700,9 +716,13 @@ async def _agent_run_request(controller, request: ControlRequest, args, run_sync
         with invocation_authority(authority):
             if cancelled:
                 raise asyncio.CancelledError
+            if follower is not None:
+                follower.start(request_store, run_id, str(response["payload"]["run"].get("session_id") or ""))
             run_payload = await cli._wait_for_run_result(
                 request_store, run_id, wait_timeout=args.wait_timeout, on_terminal_read=on_terminal_read,
             )
+            if follower is not None:
+                await follower.finish()
             if callback_session_id and cli._sync_run_detached(run_payload):
                 await asyncio.to_thread(request_store.mark_callback_pending, run_id)
                 run_payload["callback_status"] = "pending"

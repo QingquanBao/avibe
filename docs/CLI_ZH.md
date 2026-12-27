@@ -953,6 +953,7 @@ vibe agent run --fork-session sesk8m4q2p7x --title 'Alternate fix' --message-fil
 Explore this alternate fix from the current context.
 MSG_END
 vibe agent run --sync --bot cso --message 'Is the new login flow ready to ship?'
+vibe agent run --stream --bot cso --message 'Summarize the release in two sentences.'
 vibe agent run --scope-id slack::channel::C999 --visible --agent release-reviewer --message 'Post the deployment summary.'
 vibe agent run --close-after --agent release-reviewer --message 'Run a disposable batch review.'
 ```
@@ -992,7 +993,9 @@ Session 或 fork）设置模型，该 Session 之后的轮次会沿用它。
 `session_id`、`scope_id` 和 `visibility`。设置后会包含 `no_reply`。若接收方设置了 `--when`
 提示卡，本 Session 首次发给它以及该提示卡变更后的首次发送会在 `run` 对象中包含 `when`。如果当前 Session 发给该接收方的
 更早消息仍在等待，还会包含 `waiting`（每项含 `number` 与 `at`）。`--sync` 会用结束后的
-Run 记录替换它；旧记录中的 callback 字段仍可读取。
+Run 记录替换它；旧记录中的 callback 字段仍可读取。`--stream` 像 `--sync` 一样等待，并输出 JSON 行：
+回复生成时的文字（`{"event": "delta", ...}`），最后是结束后的 Run 记录 `{"event": "result", ...}`；
+事件格式和显示哪个 Turn 的文字见 [COMMANDS_ZH.md](COMMANDS_ZH.md)。
 
 成功结果不再自动回传。目标输入会告诉它如何用 `vibe send` 向发送方汇报，但发送方
 是接收方自己派出的 Session 时省略这行提示。目标处理消息但没有写回，且空闲、没有待办
@@ -1004,7 +1007,7 @@ Run 记录替换它；旧记录中的 callback 字段仍可读取。
 信息告知可在已有 `--session-id` 或 `--bot` 消息上加 `--no-reply`：接收方看到
 `[No reply needed. If you do not do it, tell the sender.]`
 （不是从 Session 发出时只有 `[No reply needed.]`），这条消息不会打开或重新激活委派，但会关闭已有的反向委派，也不产生已读回执。
-它不禁用失败通知，不能与 `--sync` 或新建/fork Session 一起使用。
+它不禁用失败通知，不能与 `--sync`、`--stream` 或新建/fork Session 一起使用。
 
 `--callback`、`--callback-session-id` 和 `--no-callback` 仍然接受，但不改变行为；stderr
 输出一行弃用说明，stdout 仍是 JSON。升级前待发送的 callback 兑现一次，内部失败投递

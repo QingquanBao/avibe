@@ -1052,6 +1052,7 @@ Important options:
 - `--no-reply`
 - `--callback`, `--callback-session-id`, `--no-callback` (deprecated no-ops)
 - `--sync`
+- `--stream`
 - `--message`
 - `--message-file <file|->` (`-` reads stdin)
 
@@ -1078,10 +1079,25 @@ wait timeout, whichever comes first. If the Run already ended but its inputs
 are still uncertain, the CLI sets `run.result_withheld: true` and returns the
 status without the reply or a claim that the Turn held a message from the user.
 
+`--stream` is `--sync` that also prints the reply while it is written: one
+compact JSON object per stdout line, the last one always
+`{"event": "result", ...}` with the same fields `--sync` prints. Before it,
+`{"event": "delta", "response": N, "text": "..."}` appends text to response
+`N` of the Run's Turn; `{"event": "reset", "response": N}` means that response
+is being written again from the start; `{"event": "withheld", "reason": ...}`
+means no more text follows. Text is shown only from a Turn this Run's message
+started, and only while that Turn holds no other input: once another message
+joins it, the stream stops with `"reason": "shared_turn"` and the result
+follows the `--sync` rules. Text is provisional (silent blocks are hidden, but
+a response can still become narration beside tool calls); the result is the
+reply of record. Ending the command or closing its stdout ends only the wait:
+the Run goes on, as for a `--sync` caller that disconnects. Text deltas come
+from Vibey Agents, so every Bot; other backends print only the result.
+
 Use `--no-reply` on an existing `--session-id` or `--bot` message for
 informational work: it creates no delegation or receipt, does not re-arm an
 existing pair, and closes an existing reverse pair while telling the receiver
-no reply is needed. It rejects `--sync`
+no reply is needed. It rejects `--sync`, `--stream`,
 and new/forked Sessions. The three callback flags remain accepted no-ops with
 one stderr deprecation line; old pending callbacks are honored once.
 

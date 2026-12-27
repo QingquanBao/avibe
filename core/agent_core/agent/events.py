@@ -53,6 +53,8 @@ class AssistantTextDelta:
     turn_id: str
     seq: int
     delta: str
+    #: Which request of this run wrote it: a retried request writes its response again from the start.
+    attempt: int = 0
 
 
 @dataclass(frozen=True)

@@ -26,7 +26,7 @@ import weakref
 from contextlib import asynccontextmanager
 from http.cookiejar import CookieJar, DefaultCookiePolicy
 from pathlib import Path
-from typing import Any, AsyncIterator, Optional
+from typing import Any, AsyncIterator, Iterator, Optional
 
 import httpx
 
@@ -467,6 +467,67 @@ def control_request_sync(
                 return validate_result(response.json())
             except (InternalServerUnavailable, ValueError) as exc:
                 raise InternalServerTimeout("Control response is ambiguous; do not replay the request") from exc
+    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as exc:
+        raise InternalServerUnavailable(str(exc)) from exc
+    except (httpx.TransportError, OSError) as exc:
+        raise InternalServerTimeout("Control request may have executed; do not replay it") from exc
+
+
+def control_stream_sync(
+    payload: dict[str, Any],
+    *,
+    timeout: Optional[float],
+    socket_path: Optional[Path] = None,
+) -> Iterator[dict[str, Any]]:
+    """``control_request_sync`` for an operation that answers in NDJSON events.
+
+    Yields each event as it arrives; the last is ``{"event": "result", "result": ...}``.
+    A service that answers with one JSON result (an older one, or a refusal before
+    streaming) yields just that. Failures keep ``control_request_sync``'s meaning.
+    """
+    from core.control_requests import failure, validate_result
+
+    try:
+        content = json.dumps(payload, allow_nan=False).encode("utf-8")
+    except (TypeError, ValueError) as exc:
+        yield {"event": "result", "result": failure("invalid_control_request", str(exc))}
+        return
+    endpoint = _resolve_endpoint(socket_path)
+    try:
+        client = httpx.Client(
+            transport=_sync_transport(endpoint),
+            base_url=endpoint.base_url,
+            headers=endpoint.headers,
+            timeout=httpx.Timeout(timeout, connect=5.0),
+        )
+    except (httpx.TransportError, OSError) as exc:
+        raise InternalServerUnavailable(str(exc)) from exc
+    try:
+        with client, client.stream(
+            "POST", "/internal/control", content=content, headers={"Content-Type": "application/json"},
+        ) as response:
+            if response.status_code in {401, 404}:
+                yield {"event": "result", "result": failure(
+                    "service_unavailable", "The service did not accept this control request")}
+                return
+            try:
+                _validate_response(response, endpoint)
+                if response.headers.get("content-type", "").startswith("application/json"):
+                    yield {"event": "result", "result": validate_result(json.loads(response.read()))}
+                    return
+                for line in response.iter_lines():
+                    if not line:
+                        continue
+                    event = json.loads(line)
+                    if not isinstance(event, dict) or not isinstance(event.get("event"), str):
+                        raise ValueError("Invalid control stream event")
+                    if event["event"] == "result":
+                        yield {"event": "result", "result": validate_result(event.get("result"))}
+                        return
+                    yield event
+            except (InternalServerUnavailable, ValueError) as exc:
+                raise InternalServerTimeout("Control response is ambiguous; do not replay the request") from exc
+            raise InternalServerTimeout("Control stream ended without a result; do not replay the request")
     except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as exc:
         raise InternalServerUnavailable(str(exc)) from exc
     except (httpx.TransportError, OSError) as exc:

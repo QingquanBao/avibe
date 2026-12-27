@@ -8696,3 +8696,34 @@ async def test_length_stopped_final_with_text_records_localized_error_not_reply_
     assert harness.controller.terminals[-1]["is_error"] is True
     assert harness.controller.terminal_errors[-1] == error_text("length", "en")
     assert unfinished_reply not in (harness.controller.terminal_errors[-1] or "")
+
+
+async def test_a_streaming_waiter_sees_each_request_write_its_reply(
+    engine, session, tmp_path, published, continuation_policy
+) -> None:
+    """``vibe agent run --stream`` reads the reply from here; a retried request writes it again from the start."""
+    from core import reply_stream
+    from core.agent_core.ai.provider import ProviderError, TextDelta
+
+    continuation_policy(initial_delay_s=0)
+    harness = _Harness(engine, tmp_path, "avibe", [
+        [TextDelta(index=0, delta="Draf"), ProviderError("server", "upstream reset", True)],
+        [TextDelta(index=0, delta="Hel"), TextDelta(index=0, delta="lo."), Done(assistant("Hello."))],
+    ])
+    request = harness.request("say hello")
+    sub_id, queue = reply_stream.bus.subscribe()
+    try:
+        await harness.agent.handle_message(request)
+    finally:
+        reply_stream.bus.unsubscribe(sub_id)
+    seen = []
+    while not queue.empty():
+        seen.append(queue.get_nowait())
+    turn = _turn(request.context)
+    assert seen == [
+        (reply_stream.RESPONSE_END, (SESSION, turn, "", 0)),
+        (reply_stream.DELTA, (SESSION, turn, "Draf", 0)),
+        (reply_stream.DELTA, (SESSION, turn, "Hel", 1)),
+        (reply_stream.DELTA, (SESSION, turn, "lo.", 1)),
+        (reply_stream.RESPONSE_END, (SESSION, turn, "", 0)),
+    ]

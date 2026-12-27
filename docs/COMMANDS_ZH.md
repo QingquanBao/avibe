@@ -920,6 +920,7 @@ vibe agent run (--session-id <session_id> | --fork-session <session_id> | --fork
 - `--no-reply`
 - `--callback`、`--callback-session-id`、`--no-callback`（已弃用，不改变行为）
 - `--sync`
+- `--stream`
 - `--message`
 - `--message-file <文件|->`（`-` 读取 stdin）
 
@@ -932,8 +933,18 @@ Run 默认异步：命令会队列化 Run，立即输出一个带 `id` 和 `sess
 Avibe 会向发送方发一条带最后回复的已读回执。失败、取消或中断仍会立即通知调用方。
 只有终端需要等待完成时才使用 `--sync`。
 
+`--stream` 等同于 `--sync`，同时在回复生成过程中输出：stdout 每行一个紧凑 JSON 对象，最后一行
+总是 `{"event": "result", ...}`，字段与 `--sync` 输出相同。之前的
+`{"event": "delta", "response": N, "text": "..."}` 把文字追加到该 Run 所在 Turn 的第 N 个回复；
+`{"event": "reset", "response": N}` 表示该回复从头重写；`{"event": "withheld", "reason": ...}`
+表示之后不再输出文字。只有本 Run 的消息开启的 Turn、且该 Turn 中没有其他输入时才输出文字；
+其他消息加入后流以 `"reason": "shared_turn"` 停止，结果按 `--sync` 规则返回。文字是临时的
+（silent 块会被隐藏，但回复仍可能变成工具调用旁的旁白），结果才是正式回复。结束命令或关闭
+stdout 只结束等待，Run 继续执行，与 `--sync` 调用方断开时相同。文字增量来自 Vibey Agent，
+因此所有伙伴都支持；其他后端只输出结果。
+
 信息告知可在已有 `--session-id` 或 `--bot` 消息上加 `--no-reply`：它不创建委派或回执，
-不会重新激活已有委派，但会关闭已有的反向委派，并告诉接收方无需回复。它不能与 `--sync` 或
+不会重新激活已有委派，但会关闭已有的反向委派，并告诉接收方无需回复。它不能与 `--sync`、`--stream` 或
 新建/fork Session 一起使用。
 三个 callback 参数仍然接受，但不改变行为，stderr 输出一行弃用说明；旧的待发送
 callback 兑现一次。

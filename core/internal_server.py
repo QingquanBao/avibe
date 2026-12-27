@@ -406,16 +406,20 @@ def create_app(
         body = await request.body()
         payload = await asyncio.to_thread(_json_object, body)
         arguments = payload.get("arguments")
-        if (payload.get("operation") == "device.voice" and isinstance(arguments, dict)
-                and arguments.get("action") in {"chat_stream", "voice_turn"}):
-            async def device_stream():
+        if isinstance(arguments, dict) and (
+            (payload.get("operation") == "device.voice" and arguments.get("action") in {"chat_stream", "voice_turn"})
+            # A streaming Agent Run is a sync wait plus its reply's deltas. Closing
+            # the response ends only the wait, as a disconnected --sync does.
+            or (payload.get("operation") == "agent.run" and arguments.get("stream_run") is True)
+        ):
+            async def event_stream():
                 # One request owns all work. Backpressure is bounded and closing
                 # the response cancels the same host operation as ordinary IPC.
                 events = asyncio.Queue(maxsize=4)
 
                 async def produce():
                     response = await handle_control_request(
-                        controller, payload, run_sync=_run_store_step, device_emit=events.put)
+                        controller, payload, run_sync=_run_store_step, emit=events.put)
                     await events.put({"event": "result", "result": response})
 
                 operation = asyncio.create_task(produce())
@@ -441,7 +445,7 @@ def create_app(
                     await asyncio.gather(operation, *([pending_event] if pending_event is not None else []),
                                          return_exceptions=True)
 
-            return StreamingResponse(device_stream(), media_type="application/x-ndjson")
+            return StreamingResponse(event_stream(), media_type="application/x-ndjson")
         live_waiter = payload.get("operation") == "vault.fetch.await" or (
             payload.get("operation") == "agent.run" and isinstance(arguments, dict)
             and arguments.get("sync_run") is True

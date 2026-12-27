@@ -4657,6 +4657,29 @@ def turn_has_delivery_owner(conn: Connection, turn_id: str) -> bool:
     return bool(turn and get_delivery(conn, str(turn["initial_delivery_id"])))
 
 
+def turn_holds_only(conn: Connection, turn_id: str, delivery_id: str) -> bool | None:
+    """Whether the Turn this input started holds no other input yet; ``None`` when it did not start it.
+
+    Both reads are keyed lookups (the Delivery's id, then the Turn's two index
+    columns), so a per-response check never scans history.
+    """
+    turn = get_turn(conn, turn_id)
+    if turn is None or turn["initial_delivery_id"] != delivery_id:
+        return None
+    other = conn.execute(
+        select(message_deliveries.c.id)
+        .where(
+            or_(
+                message_deliveries.c.turn_id == turn_id,
+                message_deliveries.c.current_target_turn_id == turn_id,
+            ),
+            message_deliveries.c.id != delivery_id,
+        )
+        .limit(1)
+    ).first()
+    return other is None
+
+
 def deliveries_for_turn(conn: Connection, turn_id: str) -> list[dict[str, Any]]:
     return [
         dict(row)

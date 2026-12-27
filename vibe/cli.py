@@ -17287,7 +17287,13 @@ def build_parser(*, account_browser: bool = False):
         help="Release the new Session's runtime at the end",
     )
     agent_run_parser.add_argument("--sync", dest="sync_run", action="store_true", help="Wait and print the finished run")
-    agent_run_parser.add_argument("--wait-timeout", metavar="SEC", type=float, help="With --sync: maximum seconds to wait")
+    agent_run_parser.add_argument(
+        "--stream", dest="stream_run", action="store_true",
+        help="--sync, printing JSON lines: the reply's text as it is written, then the finished run",
+    )
+    agent_run_parser.add_argument(
+        "--wait-timeout", metavar="SEC", type=float, help="With --sync or --stream: maximum seconds to wait"
+    )
     agent_message_group = agent_run_parser.add_mutually_exclusive_group(required=True)
     _add_message_args(agent_message_group, "Message for the Agent")
     _add_json_noop(agent_run_parser)

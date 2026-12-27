@@ -169,7 +169,7 @@ async def test_final_only_tool_blocks_are_rejected_and_get_honest_handoff(contro
 
     response = await handle_control_request(controller, new_request("device.voice", {
         "action": action, "conversation_id": conversation_id, "request_id": str(uuid4()), "text": "Do it; confirm",
-    }).to_payload(), device_emit=emit)
+    }).to_payload(), emit=emit)
     assert response["payload"]["ok"]
     speech = (response["payload"]["text"] if action == "chat" else
               "".join(event["text"] for event in events if event["event"] == "sentence"))

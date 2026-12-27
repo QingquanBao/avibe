@@ -1412,6 +1412,7 @@ vibe agent run --fork-session sesk8m4q2p7x --title 'Alternate fix' --message-fil
 Explore this alternate fix from the current context.
 MSG_END
 vibe agent run --sync --bot cso --message 'Is the new login flow ready to ship?'
+vibe agent run --stream --bot cso --message 'Summarize the release in two sentences.'
 vibe agent run --scope-id slack::channel::C999 --visible --agent release-reviewer --message 'Post the deployment summary.'
 vibe agent run --close-after --agent release-reviewer --message 'Run a disposable batch review.'
 ```
@@ -1472,7 +1473,10 @@ on the first message from your Session to that receiver and again after the card
 changes. `waiting` lists older messages from your
 Session still waiting at that receiver (`number`, `at`) when any exist. `--sync`
 replaces this with the finished run record; historical callback fields remain
-readable in stored records.
+readable in stored records. `--stream` waits like `--sync` and prints JSON lines:
+the reply's text as it is written (`{"event": "delta", ...}`), then the finished
+run record as `{"event": "result", ...}`; see
+[COMMANDS.md](COMMANDS.md) for the event shapes and which Turn's text is shown.
 
 Successful final callbacks are retired. The target's input tells it to
 report to the sender with `vibe send` when the work is done, it needs a
@@ -1490,7 +1494,7 @@ the receiver sees `[No reply needed. If you do not do it, tell the sender.]`
 (only `[No reply needed.]` when no Session sent it), and that message does not
 open or re-arm a delegation, but it closes an existing reverse delegation, and
 emits no read receipt. It does not disable failure notices. Combining it with
-`--sync` or a new/forked Session is a usage error.
+`--sync`, `--stream`, or a new/forked Session is a usage error.
 
 `--callback`, `--callback-session-id`, and `--no-callback` are accepted no-ops,
 with one deprecation line on stderr and unchanged JSON stdout. Old pending
