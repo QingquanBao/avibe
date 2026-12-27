@@ -128,6 +128,7 @@ async def test_stream_shows_only_its_own_reply_while_the_turn_writes_it(harness,
     shown = result["result"]["payload"]["run"]
     if ending == "steer":
         assert "Second answer." not in json.dumps(shown)
+        assert shown["result_withheld_reason"] == "person_input"
     else:
         assert shown["result_text"] == "Second answer."
     assert reply_stream.bus.subscriber_count() == 0

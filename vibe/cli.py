@@ -4688,6 +4688,13 @@ def _cli_run_result_payload(
     payload = _run_payload(safe_run, brief=brief)
     if privacy is TurnResultPrivacy.UNKNOWN:
         payload["result_withheld"] = True
+    if not brief and (status in TERMINAL_RUN_STATUSES or privacy is TurnResultPrivacy.UNKNOWN):
+        # Why the reply is not here, for a program; ``result_text`` says it for a reader.
+        payload["result_withheld_reason"] = {
+            TurnResultPrivacy.PERSON_INPUT: "person_input",
+            TurnResultPrivacy.UNKNOWN: "inputs_unsettled",
+            TurnResultPrivacy.QUIET: "sent_as_message",
+        }[privacy]
     return payload
 
 

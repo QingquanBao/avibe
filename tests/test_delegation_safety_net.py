@@ -1275,6 +1275,7 @@ def test_an_inherited_mark_withholds_the_text_without_claiming_a_message(harness
     shown = _cli_run_result_payload(h.requests, h.requests.get_run(run.id))
     assert "Private reply" not in json.dumps(shown)
     assert shown.get("result_withheld", False) is not own
+    assert shown["result_withheld_reason"] == ("person_input" if own else "inputs_unsettled")
 
 
 @pytest.mark.parametrize("binding", ["terminal-metadata", "foreign-metadata"])

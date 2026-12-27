@@ -1078,6 +1078,10 @@ the reply. A terminal Run can still be waiting for its Turn or a late steer:
 wait timeout, whichever comes first. If the Run already ended but its inputs
 are still uncertain, the CLI sets `run.result_withheld: true` and returns the
 status without the reply or a claim that the Turn held a message from the user.
+Whenever a terminal Run's reply is not returned, `run.result_withheld_reason`
+says why for a program: `person_input` (the Turn took a person's input),
+`inputs_unsettled` (its inputs are still uncertain), or `sent_as_message` (the
+answer went out as a message instead).
 
 `--stream` is `--sync` that also prints the reply while it is written: one
 compact JSON object per stdout line, the last one always

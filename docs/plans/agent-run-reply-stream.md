@@ -41,6 +41,8 @@ written, then the same result `--sync` prints, with these invariants:
 - The CLI's `--stream` sends `sync_run` + `stream_run` (only when set, so an
   older controller still accepts ordinary runs) and prints compact JSON lines;
   the last line is the `--sync` payload with `"event": "result"`.
+- Additive: `run.result_withheld_reason` (`person_input`, `inputs_unsettled`,
+  `sent_as_message`) whenever a terminal Run's reply is not returned.
 
 ## Todo
 

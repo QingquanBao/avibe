@@ -931,7 +931,9 @@ vibe agent run (--session-id <session_id> | --fork-session <session_id> | --fork
 Run 默认异步：命令会队列化 Run，立即输出一个带 `id` 和 `session_id` 的 `run`
 对象。输入会告诉接收方如何主动汇报；如果它处理消息后没有写回，且已空闲、没有待办工作，
 Avibe 会向发送方发一条带最后回复的已读回执。失败、取消或中断仍会立即通知调用方。
-只有终端需要等待完成时才使用 `--sync`。
+只有终端需要等待完成时才使用 `--sync`。终态 Run 的回复没有返回时，
+`run.result_withheld_reason` 用机器可读的值说明原因：`person_input`（Turn 收到了人的输入）、
+`inputs_unsettled`（输入仍未确定）或 `sent_as_message`（答复已改为以消息发出）。
 
 `--stream` 等同于 `--sync`，同时在回复生成过程中输出：stdout 每行一个紧凑 JSON 对象，最后一行
 总是 `{"event": "result", ...}`，字段与 `--sync` 输出相同。之前的
